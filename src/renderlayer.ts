@@ -119,6 +119,8 @@ export class VisibilityTrackedRenderLayer<
 // A render layer whose picked parts can be dragged in the 3D view. Points are in
 // display coordinates; `dragged` is the anchor moved parallel to the screen.
 export interface DraggableGizmo {
+  // True when the part may not be dragged now; the gizmo reports why itself.
+  refuseDrag?(part: number): boolean;
   dragAnchor(part: number): vec3 | undefined;
   drag(part: number, anchor: vec3, dragged: vec3): void;
   endDrag(part: number): void;

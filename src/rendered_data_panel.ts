@@ -18,6 +18,7 @@ import "#src/rendered_data_panel.css";
 import "#src/noselect.css";
 
 import type { Annotation } from "#src/annotation/index.js";
+import { AnnotationSource } from "#src/annotation/index.js";
 import { setGizmoDragStartNdc } from "#src/annotation/obb_gizmo_state.js";
 import { getAnnotationTypeRenderHandler } from "#src/annotation/type_handler.js";
 import type { DisplayContext } from "#src/display_context.js";
@@ -640,6 +641,10 @@ export abstract class RenderedDataPanel extends RenderedPanel {
         const layer = mouseState.pickedRenderLayer;
         const part = mouseState.pickedOffset;
         if (!isDraggableGizmo(layer)) return;
+        if (layer.refuseDrag?.(part)) {
+          e.stopPropagation();
+          return;
+        }
         const anchor = layer.dragAnchor(part);
         if (anchor === undefined) return;
         e.stopPropagation();
@@ -675,6 +680,14 @@ export abstract class RenderedDataPanel extends RenderedPanel {
           selectedAnnotationId !== undefined
         ) {
           e.stopPropagation();
+          const { source } = annotationLayer;
+          if (
+            source instanceof AnnotationSource &&
+            source.lockedIds.has(selectedAnnotationId)
+          ) {
+            source.editRefused.dispatch(selectedAnnotationId);
+            return;
+          }
           const annotationRef =
             annotationLayer.source.getReference(selectedAnnotationId)!;
           const ann = <Annotation>annotationRef.value;

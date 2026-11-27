@@ -354,6 +354,12 @@ emit(getCircleColor(color, color), uPickID);
     );
   }
 
+  refuseDrag(): boolean {
+    if (!this.slicer.locked.value) return false;
+    this.slicer.editRefused.dispatch();
+    return true;
+  }
+
   dragAnchor(part: number): vec3 | undefined {
     const { slicer, nav, projection, mouseState } = this;
     if (

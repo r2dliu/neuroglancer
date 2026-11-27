@@ -1514,6 +1514,9 @@ export class AnnotationSource
   childCommitted = new Signal<(annotationId: string) => void>();
   childDeleted = new Signal<(annotationId: string) => void>();
   childrenReordered = new NullarySignal();
+  // Annotations the user can't drag; trying fires editRefused instead.
+  lockedIds = new Set<AnnotationId>();
+  editRefused = new Signal<(annotationId: string) => void>();
 
   public pending = new Set<AnnotationId>();
 

@@ -205,6 +205,9 @@ export class ObliqueSliceUserLayer extends UserLayer {
   crossSectionZoom: WatchableValueInterface<number> | undefined = undefined;
   // Fires when a gizmo drag ends, so the app can save the new pose.
   committed = new NullarySignal();
+  // While locked the gizmo won't drag; trying fires editRefused instead.
+  locked = new WatchableValue<boolean>(false);
+  editRefused = new NullarySignal();
 
   constructor(managedLayer: Borrowed<ManagedUserLayer>) {
     super(managedLayer);
