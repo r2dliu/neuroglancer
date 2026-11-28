@@ -62,6 +62,19 @@ export function brushPlaneFrame(pose: PoseLike): BrushPlaneFrame {
   // normal (they differ under anisotropy).
   const normal = vec3.cross(vec3.create(), dirU, dirV);
   vec3.normalize(normal, normal);
+  return planeFrame(dirU, dirV, normal, mU, mV, factors);
+}
+
+// A frame from its vectors as sent over the wire, e.g. to replay another
+// client's stroke voxel for voxel.
+export function planeFrame(
+  dirU: vec3,
+  dirV: vec3,
+  normal: vec3,
+  mU: vec3,
+  mV: vec3,
+  factors: Float64Array,
+): BrushPlaneFrame {
   return {
     dirU,
     dirV,

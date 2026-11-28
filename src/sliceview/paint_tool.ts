@@ -105,6 +105,22 @@ abstract class PaintTool extends Tool<Viewer> {
     this.radius = radius;
   }
 
+  // The stroke being drawn, once its first sample fixed the plane; `path`
+  // grows as it goes.
+  get activeStroke(): Omit<PaintStroke, "voxels"> | null {
+    const stroke = this.stroke;
+    if (
+      stroke === null ||
+      stroke.value === null ||
+      stroke.frame === null ||
+      stroke.bounds === null
+    ) {
+      return null;
+    }
+    const { value, frame, bounds, radius, path } = stroke;
+    return { value, frame, bounds, radius, path };
+  }
+
   private get paintAction() {
     return `neuroglancer-${this.type}-paint`;
   }

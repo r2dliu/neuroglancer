@@ -892,6 +892,8 @@ export class SegmentationUserLayer extends Base {
   sliceViewRenderScaleTarget = trackableRenderScaleTarget(1);
   codeVisible = new TrackableBoolean(true);
   voxelOverlay = this.registerDisposer(new VoxelOverlay());
+  // Other users' edits not stored yet, drawn under voxelOverlay.
+  pendingVoxelOverlay = this.registerDisposer(new VoxelOverlay());
   segmentAttributes = new SegmentAttributeTables();
 
   graphConnection = new WatchableValue<
@@ -1156,22 +1158,25 @@ export class SegmentationUserLayer extends Base {
             localPosition: this.localPosition,
           });
           loadedSubsource.addRenderLayer(segmentationRenderLayer);
-          const overlayRenderLayer = new VoxelOverlayRenderLayer(
-            this.voxelOverlay,
-            this.voxelOverlay.bind(this.manager.chunkManager, volume),
-            {
-              ...this.displayState,
-              transform: loadedSubsource.getRenderLayerTransform(),
-              renderScaleTarget: this.sliceViewRenderScaleTarget,
-              renderScaleHistogram:
-                this.voxelEditingPreviewRenderScaleHistogram,
-              localPosition: this.localPosition,
-            },
-          );
-          segmentationRenderLayer.setVoxelEditingPreviewLayer(
-            overlayRenderLayer,
-          );
-          loadedSubsource.addRenderLayer(overlayRenderLayer);
+          const overlayRenderLayer = (overlay: VoxelOverlay) =>
+            new VoxelOverlayRenderLayer(
+              overlay,
+              overlay.bind(this.manager.chunkManager, volume),
+              {
+                ...this.displayState,
+                transform: loadedSubsource.getRenderLayerTransform(),
+                renderScaleTarget: this.sliceViewRenderScaleTarget,
+                renderScaleHistogram:
+                  this.voxelEditingPreviewRenderScaleHistogram,
+                localPosition: this.localPosition,
+              },
+            );
+          const localLayer = overlayRenderLayer(this.voxelOverlay);
+          const pendingLayer = overlayRenderLayer(this.pendingVoxelOverlay);
+          segmentationRenderLayer.setVoxelEditingPreviewLayer(localLayer);
+          segmentationRenderLayer.setPendingPreviewLayer(pendingLayer);
+          loadedSubsource.addRenderLayer(localLayer);
+          loadedSubsource.addRenderLayer(pendingLayer);
           context.registerDisposer(
             registerNested((context, writingEnabled) => {
               this.initializeVoxelEditingForSubsource(

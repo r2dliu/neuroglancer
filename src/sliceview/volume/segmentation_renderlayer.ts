@@ -155,6 +155,7 @@ export class SegmentationRenderLayer extends SliceViewVolumeRenderLayer<ShaderPa
   private gpuEquivalencesHashTable;
   private gpuTemporaryEquivalencesHashTable;
   private voxelEditingPreviewLayer: SegmentationRenderLayer | undefined;
+  private pendingPreviewLayer: SegmentationRenderLayer | undefined;
   public isVoxelEditingPreview: WatchableValue<boolean>;
   private attributeShader: AttributeShader | undefined;
 
@@ -571,12 +572,22 @@ uint64_t getMappedObjectId(uint64_t value) {
     if (layer) layer.isVoxelEditingPreview.value = true;
   }
 
+  // Edits made elsewhere and not stored yet: under the preview, over the data.
+  setPendingPreviewLayer(layer: SegmentationRenderLayer | undefined) {
+    this.pendingPreviewLayer = layer;
+    if (layer) layer.isVoxelEditingPreview.value = true;
+  }
+
   draw(renderContext: SliceViewRenderContext) {
-    // The preview is drawn first, into the same depth buffer: the depth test
-    // then rejects this layer's fragments wherever the preview drew, so the
-    // preview replaces the data instead of blending with it.
+    // The previews are drawn first, into the same depth buffer: the depth test
+    // then rejects later fragments wherever an earlier one drew (an erase
+    // included), so the preview hides the pending layer and both replace the
+    // data instead of blending with it.
     if (this.voxelEditingPreviewLayer) {
       this.voxelEditingPreviewLayer.draw(renderContext);
+    }
+    if (this.pendingPreviewLayer) {
+      this.pendingPreviewLayer.draw(renderContext);
     }
     super.draw(renderContext);
   }
