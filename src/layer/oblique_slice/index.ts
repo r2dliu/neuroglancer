@@ -33,7 +33,7 @@ const OFFSCREEN_SLICE_VIEW_PIXELS = 256;
 
 function onScreenPixelSize(
   projection: ProjectionParameters,
-  points: readonly vec3[],
+  point: vec3,
   u: vec3,
   v: vec3,
 ): number | undefined {
@@ -51,16 +51,14 @@ function onScreenPixelSize(
   const a = [0, 0];
   const b = [0, 0];
   const step = vec3.create();
+  if (!toScreen(point, a)) return undefined;
   let pixelsPerUnit = 0;
-  for (const p of points) {
-    if (!toScreen(p, a)) continue;
-    for (const axis of [u, v]) {
-      if (!toScreen(vec3.add(step, p, axis), b)) continue;
-      pixelsPerUnit = Math.max(
-        pixelsPerUnit,
-        Math.hypot(b[0] - a[0], b[1] - a[1]),
-      );
-    }
+  for (const axis of [u, v]) {
+    if (!toScreen(vec3.add(step, point, axis), b)) continue;
+    pixelsPerUnit = Math.max(
+      pixelsPerUnit,
+      Math.hypot(b[0] - a[0], b[1] - a[1]),
+    );
   }
   if (pixelsPerUnit === 0) return undefined;
   return 2 ** Math.floor(Math.log2(1 / pixelsPerUnit));
@@ -152,8 +150,7 @@ class ObliqueSliceRenderLayer extends PerspectiveViewRenderLayer {
       let vMin = 0;
       let vMax = 0;
       const offset = vec3.create();
-      const cap = capPolygon(frame, 0);
-      cap.forEach((p, i) => {
+      capPolygon(frame, 0).forEach((p, i) => {
         vec3.subtract(offset, p, frame.center);
         const su = vec3.dot(frame.u, offset);
         const sv = vec3.dot(frame.v, offset);
@@ -181,16 +178,25 @@ class ObliqueSliceRenderLayer extends PerspectiveViewRenderLayer {
       const width = uMax - uMin;
       const height = vMax - vMin;
       const extent = Math.max(width, height);
+      const projection = panel.projectionParameters.value;
       const onScreen = onScreenPixelSize(
-        panel.projectionParameters.value,
-        [...cap, frame.center],
+        projection,
+        frame.center,
         frame.u,
         frame.v,
+      );
+      const maxPixels = Math.min(
+        MAX_SLICE_VIEW_PIXELS,
+        Math.max(
+          OFFSCREEN_SLICE_VIEW_PIXELS,
+          projection.width,
+          projection.height,
+        ),
       );
       const pixelSize = Math.max(
         onScreen ?? extent / OFFSCREEN_SLICE_VIEW_PIXELS,
         1,
-        extent / MAX_SLICE_VIEW_PIXELS,
+        extent / maxPixels,
       );
       zoom.value = pixelSize;
       const pixelWidth = Math.max(1, Math.ceil(width / pixelSize));
