@@ -21,7 +21,7 @@ import {
 } from "#src/navigation_state.js";
 import type { PerspectivePanel } from "#src/perspective_view/panel.js";
 import { PerspectiveViewRenderLayer } from "#src/perspective_view/render_layer.js";
-import type { WatchableValueInterface } from "#src/trackable_value.js";
+import type { ProjectionParameters } from "#src/projection_parameters.js";
 import { WatchableValue } from "#src/trackable_value.js";
 import { arraysEqual } from "#src/util/array.js";
 import type { Borrowed } from "#src/util/disposable.js";
@@ -29,6 +29,42 @@ import { quat, vec3 } from "#src/util/geom.js";
 import { NullarySignal } from "#src/util/signal.js";
 
 const MAX_SLICE_VIEW_PIXELS = 4096;
+const OFFSCREEN_SLICE_VIEW_PIXELS = 256;
+
+function onScreenPixelSize(
+  projection: ProjectionParameters,
+  points: readonly vec3[],
+  u: vec3,
+  v: vec3,
+): number | undefined {
+  const { viewProjectionMat: m, width, height } = projection;
+  if (width === 0 || height === 0) return undefined;
+  const toScreen = (p: vec3, out: number[]) => {
+    const w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
+    if (w <= 0) return false;
+    out[0] =
+      (((m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]) / w) * width) / 2;
+    out[1] =
+      (((m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]) / w) * height) / 2;
+    return true;
+  };
+  const a = [0, 0];
+  const b = [0, 0];
+  const step = vec3.create();
+  let pixelsPerUnit = 0;
+  for (const p of points) {
+    if (!toScreen(p, a)) continue;
+    for (const axis of [u, v]) {
+      if (!toScreen(vec3.add(step, p, axis), b)) continue;
+      pixelsPerUnit = Math.max(
+        pixelsPerUnit,
+        Math.hypot(b[0] - a[0], b[1] - a[1]),
+      );
+    }
+  }
+  if (pixelsPerUnit === 0) return undefined;
+  return 2 ** Math.floor(Math.log2(1 / pixelsPerUnit));
+}
 
 // Keeps a slicer view's slab and depth range in step with the slicer's
 // thickness and projection. Returns the unsubscriber.
@@ -116,7 +152,8 @@ class ObliqueSliceRenderLayer extends PerspectiveViewRenderLayer {
       let vMin = 0;
       let vMax = 0;
       const offset = vec3.create();
-      capPolygon(frame, 0).forEach((p, i) => {
+      const cap = capPolygon(frame, 0);
+      cap.forEach((p, i) => {
         vec3.subtract(offset, p, frame.center);
         const su = vec3.dot(frame.u, offset);
         const sv = vec3.dot(frame.v, offset);
@@ -143,12 +180,17 @@ class ObliqueSliceRenderLayer extends PerspectiveViewRenderLayer {
 
       const width = uMax - uMin;
       const height = vMax - vMin;
-      // The nav panels' pixel size, so the slicer samples the same resolution
-      // (and chunks) as the 2D views, capped to a GPU-safe texture.
+      const extent = Math.max(width, height);
+      const onScreen = onScreenPixelSize(
+        panel.projectionParameters.value,
+        [...cap, frame.center],
+        frame.u,
+        frame.v,
+      );
       const pixelSize = Math.max(
-        slicer.crossSectionZoom?.value ?? 1,
+        onScreen ?? extent / OFFSCREEN_SLICE_VIEW_PIXELS,
         1,
-        Math.max(width, height) / MAX_SLICE_VIEW_PIXELS,
+        extent / MAX_SLICE_VIEW_PIXELS,
       );
       zoom.value = pixelSize;
       const pixelWidth = Math.max(1, Math.ceil(width / pixelSize));
@@ -165,8 +207,6 @@ class ObliqueSliceRenderLayer extends PerspectiveViewRenderLayer {
       });
     };
     update();
-    // The slicer's own xyz replaces the parent's, so only the parent's other
-    // dimensions move it.
     let parentOther = Float32Array.from(parent.position.value);
     attachment.registerDisposer(
       parent.position.changed.add(() => {
@@ -186,11 +226,9 @@ class ObliqueSliceRenderLayer extends PerspectiveViewRenderLayer {
       slicer.orientation.changed,
       parent.coordinateSpace.changed,
       displayInfo.changed,
+      panel.projectionParameters.changed,
     ]) {
       attachment.registerDisposer(signal.add(update));
-    }
-    if (slicer.crossSectionZoom !== undefined) {
-      attachment.registerDisposer(slicer.crossSectionZoom.changed.add(update));
     }
     panel.sliceViews.set(sliceView, true);
     attachment.registerDisposer(() => panel.sliceViews.delete(sliceView));
@@ -205,9 +243,6 @@ export class ObliqueSliceUserLayer extends UserLayer {
     ObliqueSliceProjection.MAX,
   );
   selected = new WatchableValue<boolean>(false);
-  // The nav panels' zoom (the viewer's cross-section scale), set by the app
-  // before the layer is added; the slab samples at that resolution.
-  crossSectionZoom: WatchableValueInterface<number> | undefined = undefined;
   // Fires when a gizmo drag ends, so the app can save the new pose.
   committed = new NullarySignal();
   // While locked the gizmo won't drag; trying fires editRefused instead.
