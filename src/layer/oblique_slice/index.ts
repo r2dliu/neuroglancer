@@ -1,7 +1,11 @@
 import type { ManagedUserLayer, VisibleLayerInfo } from "#src/layer/index.js";
 import { registerLayerType, UserLayer } from "#src/layer/index.js";
 import { ObliqueSliceProjection } from "#src/layer/oblique_slice/base.js";
-import { capPolygon, slicerFrame } from "#src/layer/oblique_slice/frame.js";
+import {
+  capPolygon,
+  slicerFrame,
+  SPATIAL_NAMES,
+} from "#src/layer/oblique_slice/frame.js";
 import {
   GizmoPart,
   ObliqueSliceGizmoRenderLayer,
@@ -19,6 +23,7 @@ import type { PerspectivePanel } from "#src/perspective_view/panel.js";
 import { PerspectiveViewRenderLayer } from "#src/perspective_view/render_layer.js";
 import type { WatchableValueInterface } from "#src/trackable_value.js";
 import { WatchableValue } from "#src/trackable_value.js";
+import { arraysEqual } from "#src/util/array.js";
 import type { Borrowed } from "#src/util/disposable.js";
 import { quat, vec3 } from "#src/util/geom.js";
 import { NullarySignal } from "#src/util/signal.js";
@@ -130,9 +135,11 @@ class ObliqueSliceRenderLayer extends PerspectiveViewRenderLayer {
       vec3.scaleAndAdd(center, center, frame.v, (vMin + vMax) / 2);
       const { global } = frame;
       for (let i = 0; i < 3; ++i) global[frame.displayDims[i]] = center[i];
-      position.value = global;
-      quat.copy(orientation.orientation, frame.rotation);
-      orientation.changed.dispatch();
+      if (!arraysEqual(position.value, global)) position.value = global;
+      if (!quat.exactEquals(orientation.orientation, frame.rotation)) {
+        quat.copy(orientation.orientation, frame.rotation);
+        orientation.changed.dispatch();
+      }
 
       const width = uMax - uMin;
       const height = vMax - vMin;
@@ -158,10 +165,25 @@ class ObliqueSliceRenderLayer extends PerspectiveViewRenderLayer {
       });
     };
     update();
+    // The slicer's own xyz replaces the parent's, so only the parent's other
+    // dimensions move it.
+    let parentOther = Float32Array.from(parent.position.value);
+    attachment.registerDisposer(
+      parent.position.changed.add(() => {
+        const coordinates = parent.position.value;
+        const { names } = parent.coordinateSpace.value;
+        const moved =
+          coordinates.length !== parentOther.length ||
+          coordinates.some(
+            (x, i) => !SPATIAL_NAMES.includes(names[i]) && x !== parentOther[i],
+          );
+        parentOther = Float32Array.from(coordinates);
+        if (moved) update();
+      }),
+    );
     for (const signal of [
       slicer.position.changed,
       slicer.orientation.changed,
-      parent.position.changed,
       parent.coordinateSpace.changed,
       displayInfo.changed,
     ]) {

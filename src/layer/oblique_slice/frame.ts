@@ -1,7 +1,7 @@
 import type { NavigationState } from "#src/navigation_state.js";
 import { quat, vec3 } from "#src/util/geom.js";
 
-const SPATIAL_NAMES = ["x", "y", "z"];
+export const SPATIAL_NAMES = ["x", "y", "z"];
 const UNIT_X = vec3.fromValues(1, 0, 0);
 const UNIT_Y = vec3.fromValues(0, 1, 0);
 const UNIT_Z = vec3.fromValues(0, 0, 1);

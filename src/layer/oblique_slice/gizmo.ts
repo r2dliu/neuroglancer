@@ -126,10 +126,21 @@ export class ObliqueSliceGizmoRenderLayer
     const panel = attachment.view;
     this.nav = panel.navigationState;
     this.mouseState = panel.viewer.mouseState;
-    const redraw = () => this.redrawNeeded.dispatch();
     const { slicer } = this;
+    const { mouseState } = panel.viewer;
+    const hoveredPart = () =>
+      mouseState.pickedRenderLayer === this ? mouseState.pickedOffset : -1;
+    let hovered = hoveredPart();
+    attachment.registerDisposer(
+      mouseState.changed.add(() => {
+        const part = hoveredPart();
+        if (part === hovered) return;
+        hovered = part;
+        this.redrawNeeded.dispatch();
+      }),
+    );
+    const redraw = () => this.redrawNeeded.dispatch();
     for (const signal of [
-      panel.viewer.mouseState.changed,
       slicer.selected.changed,
       slicer.position.changed,
       slicer.orientation.changed,
