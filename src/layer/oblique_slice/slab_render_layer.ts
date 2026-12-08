@@ -3,6 +3,7 @@ import { ChunkRenderLayerFrontend } from "#src/chunk_manager/frontend.js";
 import {
   SLAB_RENDER_LAYER_RPC_ID,
   SLAB_RENDER_LAYER_UPDATE_SOURCES_RPC_ID,
+  withinChunkBudget,
 } from "#src/layer/oblique_slice/base.js";
 import {
   recordLevels,
@@ -387,14 +388,24 @@ export class SlabRenderLayer extends RenderLayer {
   ) {
     const { sliceView, projectionParameters } = renderContext;
     // Coarsest first; reversed so rank 0 is the level the zoom asks for.
-    const levels = (
+    const levels = withinChunkBudget(
       Array.from(
         filterVisibleSources(
           sliceView,
           this as any,
           scales as TransformedSource[],
         ),
-      ) as FrontendTransformedSource[]
+      ) as FrontendTransformedSource[],
+      (tsource) => {
+        let count = 0;
+        forEachVisibleVolumetricChunk(
+          projectionParameters,
+          this.image.localPosition.value,
+          tsource,
+          () => ++count,
+        );
+        return count;
+      },
     ).reverse();
     if (levels.length === 0) return;
     const chunks: LevelChunks[] = [];

@@ -6,6 +6,7 @@ import { ChunkPriorityTier, ChunkState } from "#src/chunk_manager/base.js";
 import {
   SLAB_RENDER_LAYER_RPC_ID,
   SLAB_RENDER_LAYER_UPDATE_SOURCES_RPC_ID,
+  withinChunkBudget,
 } from "#src/layer/oblique_slice/base.js";
 import type {
   RenderedViewBackend,
@@ -162,12 +163,24 @@ export class SlabRenderLayerBackend extends withChunkManager(
         }
       };
       // Like the 2D panels: every level the zoom allows, coarser first.
-      const levels = Array.from(
-        filterVisibleSources(
-          view as unknown as SliceViewBase,
-          this as unknown as SliceViewRenderLayer,
-          sources,
+      const levels = withinChunkBudget(
+        Array.from(
+          filterVisibleSources(
+            view as unknown as SliceViewBase,
+            this as unknown as SliceViewRenderLayer,
+            sources,
+          ),
         ),
+        (tsource) => {
+          let count = 0;
+          forEachVisibleVolumetricChunk(
+            projectionParameters as any,
+            this.localPosition.value,
+            tsource,
+            () => ++count,
+          );
+          return count;
+        },
       );
       levels.forEach((tsource, i) => {
         const levelPriority =
