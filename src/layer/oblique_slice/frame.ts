@@ -140,7 +140,7 @@ function signedDistance(frame: SlicerFrame, point: vec3) {
   return vec3.dot(frame.n, vec3.subtract(tempOffset, point, frame.center));
 }
 
-export function clampToBox(frame: SlicerFrame, distance: number): number {
+function boxRangeAlongNormal(frame: SlicerFrame): [number, number] {
   const corner = vec3.create();
   let lo = Infinity;
   let hi = -Infinity;
@@ -152,7 +152,17 @@ export function clampToBox(frame: SlicerFrame, distance: number): number {
     lo = Math.min(lo, d);
     hi = Math.max(hi, d);
   }
+  return [lo, hi];
+}
+
+export function clampToBox(frame: SlicerFrame, distance: number): number {
+  const [lo, hi] = boxRangeAlongNormal(frame);
   return Math.min(hi, Math.max(lo, distance));
+}
+
+export function maxSlabHalfThickness(frame: SlicerFrame): number {
+  const [lo, hi] = boxRangeAlongNormal(frame);
+  return Math.max(0, Math.ceil(Math.max(hi, -lo)));
 }
 
 // Where the plane `offset` along the normal cuts the dataset box, ordered

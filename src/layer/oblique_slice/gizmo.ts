@@ -11,6 +11,7 @@ import {
   capPolygon,
   clampToBox,
   displayToSlicerPosition,
+  maxSlabHalfThickness,
   type SlicerFrame,
   slabSideEdges,
   slicerFrame,
@@ -452,9 +453,9 @@ emit(getCircleColor(color, color), uPickID);
       case GizmoPart.SQUARE_POSITIVE:
       case GizmoPart.SQUARE_NEGATIVE: {
         const sign = part === GizmoPart.SQUARE_POSITIVE ? 1 : -1;
-        slicer.voxelRange.value = Math.max(
-          0,
-          Math.round(start.voxelRange + sign * distance),
+        slicer.voxelRange.value = Math.min(
+          maxSlabHalfThickness(frame),
+          Math.max(0, Math.round(start.voxelRange + sign * distance)),
         );
         break;
       }
