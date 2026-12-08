@@ -433,17 +433,9 @@ export class SlabRenderLayer extends RenderLayer {
 
     chunks.forEach((level, rank) => {
       const { tsource } = level;
-      const draw = this.beginLevel(
-        renderContext,
-        tsource,
-        mode,
-        fallback,
-        this.samplesAcrossSlab(renderContext, tsource),
-      );
-      if (draw === undefined) return;
-      if (owner !== undefined) {
+      const bindOwner = (shader: ShaderProgram) => {
+        if (owner === undefined) return;
         const { gl } = this.image;
-        const { shader } = draw;
         const unit = shader.textureUnit(OWNER_TEXTURE)!;
         gl.activeTexture(WebGL2RenderingContext.TEXTURE0 + unit);
         gl.bindTexture(WebGL2RenderingContext.TEXTURE_3D, this.ownerTexture);
@@ -469,7 +461,16 @@ export class SlabRenderLayer extends RenderLayer {
           owner.size[2],
         );
         gl.uniform1ui(shader.uniform("uLevelRank"), rank);
-      }
+      };
+      const draw = this.beginLevel(
+        renderContext,
+        tsource,
+        mode,
+        fallback,
+        this.samplesAcrossSlab(renderContext, tsource),
+        bindOwner,
+      );
+      if (draw === undefined) return;
       forEachVisibleVolumetricChunk(
         projectionParameters,
         this.image.localPosition.value,
@@ -572,6 +573,7 @@ export class SlabRenderLayer extends RenderLayer {
     mode: SlabMode,
     fallback: boolean,
     samples: number,
+    bindOwner?: (shader: ShaderProgram) => void,
   ): LevelDraw | undefined {
     const { projectionParameters } = renderContext;
     const { gl } = this.image;
@@ -627,6 +629,7 @@ export class SlabRenderLayer extends RenderLayer {
     for (const chunkDim of chunkDisplayDimensionIndices) {
       fixedPositionWithinChunk[chunkDim] = 0;
     }
+    bindOwner?.(shader);
     chunkFormat.beginDrawing(gl, shader);
     chunkFormat.beginSource(gl, shader);
     return {
