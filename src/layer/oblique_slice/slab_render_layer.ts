@@ -4,6 +4,10 @@ import {
   SLAB_RENDER_LAYER_RPC_ID,
   SLAB_RENDER_LAYER_UPDATE_SOURCES_RPC_ID,
 } from "#src/layer/oblique_slice/base.js";
+import {
+  recordLevels,
+  slicerCostLogging,
+} from "#src/layer/oblique_slice/debug_log.js";
 import { luts } from "#src/luts/luts.js";
 import { RenderLayer } from "#src/renderlayer.js";
 import { SharedWatchableValue } from "#src/shared_watchable_value.js";
@@ -427,6 +431,19 @@ export class SlabRenderLayer extends RenderLayer {
       chunks.push(level);
       // Coarser levels own nothing once this one is complete.
       if (level.missing === 0) break;
+    }
+    if (slicerCostLogging) {
+      recordLevels(
+        sliceView,
+        chunks
+          .map(
+            (l) =>
+              `${(l.tsource.effectiveVoxelSize[0] * 1e6).toFixed(0)}um ` +
+              `${this.samplesAcrossSlab(renderContext, l.tsource)} samples ` +
+              `${l.loaded.size}/${l.loaded.size + l.missing} chunks`,
+          )
+          .join(" | "),
+      );
     }
     const fallback = chunks.length > 1;
     const owner = fallback ? this.updateOwnerTexture(chunks) : undefined;

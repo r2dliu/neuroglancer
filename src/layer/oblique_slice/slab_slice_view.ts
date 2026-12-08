@@ -1,4 +1,8 @@
 import {
+  recordRender,
+  slicerCostLogging,
+} from "#src/layer/oblique_slice/debug_log.js";
+import {
   type SlabMode,
   SlabRenderLayer,
 } from "#src/layer/oblique_slice/slab_render_layer.js";
@@ -51,6 +55,8 @@ export class SlabSliceView extends SliceView {
     ) as ImageRenderLayer[];
     this.syncSlabLayers(images);
     const { gl } = this;
+    if (slicerCostLogging) gl.finish();
+    const t0 = performance.now();
     let count = 0;
     // Per channel: a depth-only pass leaves each pixel's best sample in the
     // depth buffer; a color pass then blends in only the fragment matching it,
@@ -76,6 +82,11 @@ export class SlabSliceView extends SliceView {
       gl.depthMask(true);
       gl.depthFunc(WebGL2RenderingContext.LESS);
       ++count;
+    }
+    if (slicerCostLogging) {
+      gl.finish();
+      const { width, height } = renderContext.projectionParameters;
+      recordRender(this, performance.now() - t0, `${width}x${height}px`);
     }
     return count;
   }
