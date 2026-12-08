@@ -1,6 +1,5 @@
 import { ChunkState } from "#src/chunk_manager/base.js";
 import { ChunkRenderLayerFrontend } from "#src/chunk_manager/frontend.js";
-import type { ImageUserLayer } from "#src/layer/image/index.js";
 import {
   SLAB_RENDER_LAYER_RPC_ID,
   SLAB_RENDER_LAYER_UPDATE_SOURCES_RPC_ID,
@@ -39,7 +38,6 @@ import type { Borrowed } from "#src/util/disposable.js";
 import { RefCounted } from "#src/util/disposable.js";
 import { mat4, vec3 } from "#src/util/geom.js";
 import { MessageList } from "#src/util/message_list.js";
-import { forEachVisibleVolumeRenderingChunk } from "#src/volume_rendering/base.js";
 import {
   drawBoxes,
   glsl_getBoxFaceVertexPosition,
@@ -55,11 +53,6 @@ import { setControlsInShader } from "#src/webgl/shader_ui_controls.js";
 import { defineVertexId, VertexIdHelper } from "#src/webgl/vertex_id.js";
 
 export type SlabMode = "max" | "min";
-
-// "volume": one level, picked like 3D volume rendering (the slicer in 3D).
-// "slice": the levels a 2D panel would load for its zoom, coarse to fine, each
-// sample taken from the finest level loaded there (the slicer's 2D pane).
-export type SlabLevelRule = "volume" | "slice";
 
 const OWNER_TEXTURE = Symbol("oblique_slice/ownerTexture");
 const NO_OWNER = 255;
@@ -240,20 +233,13 @@ export class SlabRenderLayer extends RenderLayer {
   private vertexIdHelper: VertexIdHelper;
   private ownerTexture: WebGLTexture | null = null;
   backend: ChunkRenderLayerFrontend;
-  depthSamplesTarget: WatchableValueInterface<number>;
   renderScaleTarget: WatchableValueInterface<number>;
 
-  constructor(
-    public image: Borrowed<ImageRenderLayer>,
-    public levelRule: SlabLevelRule,
-  ) {
+  constructor(public image: Borrowed<ImageRenderLayer>) {
     super();
     const { multiscaleSource, shaderControlState } = image;
     const { chunkManager } = multiscaleSource;
     const { gl } = chunkManager.chunkQueueManager;
-    this.depthSamplesTarget = (
-      image.userLayer as ImageUserLayer
-    ).volumeRenderingDepthSamplesTarget;
     this.renderScaleTarget = image.renderScaleTarget;
     this.vertexIdHelper = this.registerDisposer(VertexIdHelper.get(gl));
     const numChannelDimensions = this.registerDisposer(
@@ -296,12 +282,8 @@ export class SlabRenderLayer extends RenderLayer {
     backend.RPC_TYPE_ID = SLAB_RENDER_LAYER_RPC_ID;
     backend.initializeCounterpart(rpc, {
       chunkManager: chunkManager.rpcId,
-      levelRule,
       localPosition: this.registerDisposer(
         SharedWatchableValue.makeFromExisting(rpc, image.localPosition),
-      ).rpcId,
-      depthSamplesTarget: this.registerDisposer(
-        SharedWatchableValue.makeFromExisting(rpc, this.depthSamplesTarget),
       ).rpcId,
       renderScaleTarget: this.registerDisposer(
         SharedWatchableValue.makeFromExisting(rpc, this.renderScaleTarget),
@@ -312,7 +294,6 @@ export class SlabRenderLayer extends RenderLayer {
       shaderControlState.changed,
       image.transform.changed,
       image.opacity.changed,
-      this.depthSamplesTarget.changed,
       this.renderScaleTarget.changed,
     ]) {
       this.registerDisposer(signal.add(this.redrawNeeded.dispatch));
@@ -389,44 +370,13 @@ export class SlabRenderLayer extends RenderLayer {
     const wasCulling = gl.isEnabled(WebGL2RenderingContext.CULL_FACE);
     gl.enable(WebGL2RenderingContext.CULL_FACE);
     gl.cullFace(WebGL2RenderingContext.FRONT);
-    if (this.levelRule === "volume") {
-      this.drawVolumeLevel(renderContext, scales, mode);
-    } else {
-      this.drawSliceLevels(renderContext, scales, mode);
-    }
+    this.drawLevels(renderContext, scales, mode);
     if (!wasCulling) gl.disable(WebGL2RenderingContext.CULL_FACE);
     gl.cullFace(WebGL2RenderingContext.BACK);
     this.vertexIdHelper.disable();
   }
 
-  private drawVolumeLevel(
-    renderContext: SliceViewRenderContext,
-    scales: FrontendTransformedSource[],
-    mode: SlabMode,
-  ) {
-    let level: LevelDraw | undefined;
-    forEachVisibleVolumeRenderingChunk(
-      renderContext.projectionParameters,
-      this.image.localPosition.value,
-      this.depthSamplesTarget.value,
-      scales as FrontendTransformedSource<any, VolumeChunkSource>[],
-      (tsource, _scaleIndex, _physicalSpacing, optimalSamples) => {
-        level = this.beginLevel(
-          renderContext,
-          tsource,
-          mode,
-          false,
-          Math.max(1, Math.ceil(optimalSamples)),
-        );
-      },
-      (tsource) => {
-        if (level !== undefined) this.drawChunk(level, tsource);
-      },
-    );
-    if (level !== undefined) this.endLevel(level);
-  }
-
-  private drawSliceLevels(
+  private drawLevels(
     renderContext: SliceViewRenderContext,
     scales: FrontendTransformedSource[],
     mode: SlabMode,

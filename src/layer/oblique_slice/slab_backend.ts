@@ -4,7 +4,6 @@ import {
   SLAB_RENDER_LAYER_RPC_ID,
   SLAB_RENDER_LAYER_UPDATE_SOURCES_RPC_ID,
 } from "#src/layer/oblique_slice/base.js";
-import type { SlabLevelRule } from "#src/layer/oblique_slice/slab_render_layer.js";
 import type {
   RenderedViewBackend,
   RenderLayerBackendAttachment,
@@ -31,7 +30,6 @@ import {
   getBasePriority,
   getPriorityTier,
 } from "#src/visibility_priority/backend.js";
-import { forEachVisibleVolumeRenderingChunk } from "#src/volume_rendering/base.js";
 import type { RPC } from "#src/worker_rpc.js";
 import { registerRPC, registerSharedObject } from "#src/worker_rpc.js";
 
@@ -43,28 +41,22 @@ const tempChunkPosition = vec3.create();
 const tempCenter = vec3.create();
 const tempChunkSize = vec3.create();
 
-// The slab's chunks: the one level 3D volume rendering would pick for the
-// slab's depth, within the frustum of the view's orthographic camera
-// (depth = the slab). Chunk sources are shared with every other layer on the
-// same volume.
+// The slab's chunks: the levels a 2D panel would load for the view's zoom,
+// within the frustum of the view's orthographic camera (depth = the slab).
+// Chunk sources are shared with every other layer on the same volume.
 @registerSharedObject(SLAB_RENDER_LAYER_RPC_ID)
 export class SlabRenderLayerBackend extends withChunkManager(
   RenderLayerBackend,
 ) {
   localPosition: SharedWatchableValue<Float32Array>;
-  depthSamplesTarget: SharedWatchableValue<number>;
   renderScaleTarget: SharedWatchableValue<number>;
-  levelRule: SlabLevelRule;
 
   constructor(rpc: RPC, options: any) {
     super(rpc, options);
-    this.levelRule = options.levelRule;
     this.localPosition = rpc.get(options.localPosition);
-    this.depthSamplesTarget = rpc.get(options.depthSamplesTarget);
     this.renderScaleTarget = rpc.get(options.renderScaleTarget);
     const schedule = () => this.chunkManager.scheduleUpdateChunkPriorities();
     this.registerDisposer(this.localPosition.changed.add(schedule));
-    this.registerDisposer(this.depthSamplesTarget.changed.add(schedule));
     this.registerDisposer(this.renderScaleTarget.changed.add(schedule));
     this.registerDisposer(
       this.chunkManager.recomputeChunkPriorities.add(() =>
@@ -114,60 +106,36 @@ export class SlabRenderLayerBackend extends withChunkManager(
           ++this.numVisibleChunksAvailable;
         }
       };
-      if (this.levelRule === "slice") {
-        // Like the 2D panels: every level the zoom allows, coarser first.
-        const levels = Array.from(
-          filterVisibleSources(
-            view as unknown as SliceViewBase,
-            this as unknown as SliceViewRenderLayer,
-            sources,
-          ),
-        );
-        levels.forEach((tsource, i) => {
-          const levelPriority =
-            basePriority + SCALE_PRIORITY_MULTIPLIER * (levels.length - 1 - i);
-          const { chunkLayout } = tsource;
-          chunkLayout.globalToLocalSpatial(
-            tempCenter,
-            (projectionParameters as any).centerDataPosition,
-          );
-          vec3.copy(tempChunkSize, chunkLayout.size);
-          forEachVisibleVolumetricChunk(
-            projectionParameters as any,
-            this.localPosition.value,
-            tsource,
-            (positionInChunks) => {
-              vec3.multiply(tempChunkPosition, positionInChunks, tempChunkSize);
-              request(
-                tsource,
-                levelPriority - vec3.distance(tempCenter, tempChunkPosition),
-              );
-            },
-          );
-        });
-        continue;
-      }
-      forEachVisibleVolumeRenderingChunk(
-        projectionParameters as any,
-        this.localPosition.value,
-        this.depthSamplesTarget.value,
-        sources as TransformedSource<any, any>[],
-        (tsource) => {
-          const { chunkLayout } = tsource;
-          chunkLayout.globalToLocalSpatial(
-            tempCenter,
-            (projectionParameters as any).centerDataPosition,
-          );
-          vec3.copy(tempChunkSize, chunkLayout.size);
-        },
-        (tsource, _, positionInChunks) => {
-          vec3.multiply(tempChunkPosition, positionInChunks, tempChunkSize);
-          request(
-            tsource,
-            basePriority - vec3.distance(tempCenter, tempChunkPosition),
-          );
-        },
+      // Like the 2D panels: every level the zoom allows, coarser first.
+      const levels = Array.from(
+        filterVisibleSources(
+          view as unknown as SliceViewBase,
+          this as unknown as SliceViewRenderLayer,
+          sources,
+        ),
       );
+      levels.forEach((tsource, i) => {
+        const levelPriority =
+          basePriority + SCALE_PRIORITY_MULTIPLIER * (levels.length - 1 - i);
+        const { chunkLayout } = tsource;
+        chunkLayout.globalToLocalSpatial(
+          tempCenter,
+          (projectionParameters as any).centerDataPosition,
+        );
+        vec3.copy(tempChunkSize, chunkLayout.size);
+        forEachVisibleVolumetricChunk(
+          projectionParameters as any,
+          this.localPosition.value,
+          tsource,
+          (positionInChunks) => {
+            vec3.multiply(tempChunkPosition, positionInChunks, tempChunkSize);
+            request(
+              tsource,
+              levelPriority - vec3.distance(tempCenter, tempChunkPosition),
+            );
+          },
+        );
+      });
     }
   }
 }
