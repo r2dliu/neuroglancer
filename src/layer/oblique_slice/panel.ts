@@ -2,6 +2,7 @@ import { debounce } from "lodash-es";
 import type { PaneOverride, ViewerUIState } from "#src/data_panel_layout.js";
 import { getCommonSliceViewerState } from "#src/data_panel_layout.js";
 import {
+  clampToBox,
   displayToSlicerPosition,
   slicerFrame,
 } from "#src/layer/oblique_slice/frame.js";
@@ -118,8 +119,12 @@ class SlicerPane extends RefCounted {
         point[i] = coordinates[frame.displayDims[i]];
       }
       vec3.subtract(offset, point, frame.center);
-      const distance = vec3.dot(frame.n, offset);
-      if (Math.abs(distance) < 1e-6) return;
+      const requested = vec3.dot(frame.n, offset);
+      const distance = clampToBox(frame, requested);
+      if (Math.abs(distance) < 1e-6) {
+        if (distance !== requested) followSlicer();
+        return;
+      }
       const center = vec3.scaleAndAdd(
         vec3.create(),
         frame.center,

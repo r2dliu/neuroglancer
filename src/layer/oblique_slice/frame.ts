@@ -140,6 +140,21 @@ function signedDistance(frame: SlicerFrame, point: vec3) {
   return vec3.dot(frame.n, vec3.subtract(tempOffset, point, frame.center));
 }
 
+export function clampToBox(frame: SlicerFrame, distance: number): number {
+  const corner = vec3.create();
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let k = 0; k < 8; ++k) {
+    for (let i = 0; i < 3; ++i) {
+      corner[i] = (k >> i) & 1 ? frame.upper[i] : frame.lower[i];
+    }
+    const d = signedDistance(frame, corner);
+    lo = Math.min(lo, d);
+    hi = Math.max(hi, d);
+  }
+  return Math.min(hi, Math.max(lo, distance));
+}
+
 // Where the plane `offset` along the normal cuts the dataset box, ordered
 // around its center.
 export function capPolygon(frame: SlicerFrame, offset: number): vec3[] {

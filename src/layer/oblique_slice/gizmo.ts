@@ -9,6 +9,7 @@ import type {
 } from "#src/layer/index.js";
 import {
   capPolygon,
+  clampToBox,
   displayToSlicerPosition,
   type SlicerFrame,
   slabSideEdges,
@@ -438,7 +439,7 @@ emit(getCircleColor(color, color), uPickID);
           vec3.create(),
           frame.center,
           frame.n,
-          distance,
+          clampToBox(frame, distance),
         );
         slicer.position.value = displayToSlicerPosition(
           frame,
