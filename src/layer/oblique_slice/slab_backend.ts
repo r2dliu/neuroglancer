@@ -1,5 +1,8 @@
-import { withChunkManager } from "#src/chunk_manager/backend.js";
-import { ChunkState } from "#src/chunk_manager/base.js";
+import {
+  getNextMarkGeneration,
+  withChunkManager,
+} from "#src/chunk_manager/backend.js";
+import { ChunkPriorityTier, ChunkState } from "#src/chunk_manager/base.js";
 import {
   SLAB_RENDER_LAYER_RPC_ID,
   SLAB_RENDER_LAYER_UPDATE_SOURCES_RPC_ID,
@@ -10,9 +13,15 @@ import type {
 } from "#src/render_layer_backend.js";
 import { RenderLayerBackend } from "#src/render_layer_backend.js";
 import type { SharedWatchableValue } from "#src/shared_watchable_value.js";
+import type {
+  SliceViewBackend,
+  SliceViewChunk,
+} from "#src/sliceview/backend.js";
 import {
   BASE_PRIORITY,
   deserializeTransformedSources,
+  getPrefetchChunkOffsets,
+  PREFETCH_ENTRY_SIZE,
   SCALE_PRIORITY_MULTIPLIER,
 } from "#src/sliceview/backend.js";
 import type {
@@ -94,6 +103,12 @@ export class SlabRenderLayerBackend extends withChunkManager(
       const basePriority = getBasePriority(visibility) + BASE_PRIORITY;
       const { chunkManager } = this;
       chunkManager.registerLayer(this);
+      const { velocityEstimator } = view as unknown as SliceViewBackend;
+      const prefetch =
+        chunkManager.queueManager.enablePrefetch.value &&
+        velocityEstimator !== undefined;
+      const visibleChunks: SliceViewChunk[] = [];
+      let markGeneration = 0;
       const request = (
         tsource: TransformedSource<any, any>,
         priority: number,
@@ -104,6 +119,46 @@ export class SlabRenderLayerBackend extends withChunkManager(
         chunkManager.requestChunk(chunk, priorityTier, priority);
         if (chunk.state === ChunkState.GPU_MEMORY) {
           ++this.numVisibleChunksAvailable;
+        }
+        chunk.markGeneration = markGeneration;
+        visibleChunks.push(chunk);
+      };
+      const requestPrefetch = (
+        tsource: TransformedSource<any, any>,
+        levelPriority: number,
+      ) => {
+        const offsets = getPrefetchChunkOffsets(velocityEstimator, tsource);
+        if (offsets.length === 0) return;
+        const source = tsource.source as unknown as VolumeChunkSource;
+        const { curPositionInChunks } = tsource;
+        for (const visible of visibleChunks) {
+          curPositionInChunks.set(visible.chunkGridPosition);
+          for (let j = 0; j < offsets.length; ) {
+            const chunkDim = offsets[j];
+            const oldIndex = curPositionInChunks[chunkDim];
+            const newIndex = oldIndex + offsets[j + 1];
+            if (newIndex < offsets[j + 2] || newIndex > offsets[j + 3]) {
+              j = offsets[j + 5];
+              continue;
+            }
+            curPositionInChunks[chunkDim] = newIndex;
+            const chunk = source.getChunk(curPositionInChunks);
+            curPositionInChunks[chunkDim] = oldIndex;
+            if (chunk.markGeneration === markGeneration) {
+              j = offsets[j + 5];
+              continue;
+            }
+            chunkManager.requestChunk(
+              chunk,
+              ChunkPriorityTier.PREFETCH,
+              levelPriority + offsets[j + 4],
+            );
+            ++this.numPrefetchChunksNeeded;
+            if (chunk.state === ChunkState.GPU_MEMORY) {
+              ++this.numPrefetchChunksAvailable;
+            }
+            j += PREFETCH_ENTRY_SIZE;
+          }
         }
       };
       // Like the 2D panels: every level the zoom allows, coarser first.
@@ -123,6 +178,8 @@ export class SlabRenderLayerBackend extends withChunkManager(
           (projectionParameters as any).centerDataPosition,
         );
         vec3.copy(tempChunkSize, chunkLayout.size);
+        visibleChunks.length = 0;
+        markGeneration = getNextMarkGeneration();
         forEachVisibleVolumetricChunk(
           projectionParameters as any,
           this.localPosition.value,
@@ -135,6 +192,7 @@ export class SlabRenderLayerBackend extends withChunkManager(
             );
           },
         );
+        if (prefetch) requestPrefetch(tsource, levelPriority);
       });
     }
   }

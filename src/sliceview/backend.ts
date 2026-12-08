@@ -448,9 +448,9 @@ const MAX_SINGLE_DIRECTION_PREFETCH_CHUNKS = 32; // Maximum number of chunks to 
 // probability, skip prefetching it.
 const PREFETCH_PROBABILITY_CUTOFF = 0.05;
 
-const PREFETCH_ENTRY_SIZE = 6;
+export const PREFETCH_ENTRY_SIZE = 6;
 
-function getPrefetchChunkOffsets(
+export function getPrefetchChunkOffsets(
   velocityEstimator: VelocityEstimator,
   tsource: TransformedSource,
 ): number[] {
